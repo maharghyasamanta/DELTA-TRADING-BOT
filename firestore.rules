@@ -1,0 +1,426 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(uid) {
+      return isSignedIn()
+        && request.auth.uid == uid
+        && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isNum(val) {
+      return val is int || val is float;
+    }
+
+    function isNullableNum(val) {
+      return val == null || isNum(val);
+    }
+
+    function isValidInputsMap(inputs) {
+      return inputs is map
+        && inputs.keys().hasAll([
+          'score',
+          'volZ',
+          'trend',
+          'changePointsInWindow',
+          'lastChangePointAgeBars'
+        ])
+        && inputs.keys().hasOnly([
+          'score',
+          'volZ',
+          'trend',
+          'changePointsInWindow',
+          'lastChangePointAgeBars'
+        ])
+        && isNullableNum(inputs.score)
+        && isNullableNum(inputs.volZ)
+        && isNullableNum(inputs.trend)
+        && isNum(inputs.changePointsInWindow)
+        && inputs.changePointsInWindow >= 0
+        && isNullableNum(inputs.lastChangePointAgeBars);
+    }
+
+    function isValidThresholdsMap(t) {
+      return t is map
+        && t.keys().hasAll([
+          'pauseScore',
+          'pauseVolZ',
+          'pauseChangePointAgeBars',
+          'reduceScore',
+          'reduceVolZ',
+          'reduceChangePointAgeBars'
+        ])
+        && t.keys().hasOnly([
+          'pauseScore',
+          'pauseVolZ',
+          'pauseChangePointAgeBars',
+          'reduceScore',
+          'reduceVolZ',
+          'reduceChangePointAgeBars'
+        ])
+        && isNum(t.pauseScore)
+        && isNum(t.pauseVolZ)
+        && isNum(t.pauseChangePointAgeBars)
+        && isNum(t.reduceScore)
+        && isNum(t.reduceVolZ)
+        && isNum(t.reduceChangePointAgeBars);
+    }
+
+    function isValidListStringElem(list, idx, maxLen) {
+      return list.size() <= idx
+        || (list[idx] is string && list[idx].size() >= 1 && list[idx].size() <= maxLen);
+    }
+
+    function areValidStringsUpTo16(list, maxLen) {
+      return list is list
+        && list.size() >= 1
+        && list.size() <= 16
+        && isValidListStringElem(list, 0, maxLen)
+        && isValidListStringElem(list, 1, maxLen)
+        && isValidListStringElem(list, 2, maxLen)
+        && isValidListStringElem(list, 3, maxLen)
+        && isValidListStringElem(list, 4, maxLen)
+        && isValidListStringElem(list, 5, maxLen)
+        && isValidListStringElem(list, 6, maxLen)
+        && isValidListStringElem(list, 7, maxLen)
+        && isValidListStringElem(list, 8, maxLen)
+        && isValidListStringElem(list, 9, maxLen)
+        && isValidListStringElem(list, 10, maxLen)
+        && isValidListStringElem(list, 11, maxLen)
+        && isValidListStringElem(list, 12, maxLen)
+        && isValidListStringElem(list, 13, maxLen)
+        && isValidListStringElem(list, 14, maxLen)
+        && isValidListStringElem(list, 15, maxLen);
+    }
+
+    function isValidDecisionEntry(data) {
+      return data.keys().hasAll([
+          'timestamp',
+          'source',
+          'symbol',
+          'timeframe',
+          'decision',
+          'firedRules',
+          'reasons',
+          'inputs',
+          'thresholdsUsed',
+          'lastCandleTime',
+          'candleCount'
+        ])
+        && data.keys().hasOnly([
+          'timestamp',
+          'source',
+          'symbol',
+          'timeframe',
+          'decision',
+          'firedRules',
+          'reasons',
+          'inputs',
+          'thresholdsUsed',
+          'lastCandleTime',
+          'candleCount'
+        ])
+        && data.timestamp == request.time
+        && data.source in ['Delta', 'Alpaca']
+        && data.symbol is string
+        && data.symbol.size() >= 1
+        && data.symbol.size() <= 40
+        && data.timeframe is string
+        && data.timeframe.size() >= 1
+        && data.timeframe.size() <= 40
+        && data.decision in ['CONTINUE', 'REDUCE_SIZE', 'PAUSE', 'NO_DECISION']
+        && areValidStringsUpTo16(data.firedRules, 64)
+        && areValidStringsUpTo16(data.reasons, 300)
+        && isValidInputsMap(data.inputs)
+        && isValidThresholdsMap(data.thresholdsUsed)
+        && isNullableNum(data.lastCandleTime)
+        && isNum(data.candleCount)
+        && data.candleCount >= 0;
+    }
+
+    function isUnitsStr(val) {
+      return val is string && val.size() >= 1 && val.size() <= 38 && val.matches('^-?\\d+$');
+    }
+
+    function isShortStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isValidPaperAccountDoc(data, sessionId, uid) {
+      return data.keys().hasAll([
+          'sessionId', 'uid', 'symbol', 'resolution',
+          'startingBalanceUnits', 'balanceUnits', 'equityUnits',
+          'realizedPnlUnits', 'unrealizedPnlUnits', 'marginUsedUnits',
+          'peakEquityUnits', 'dailyStartEquityUnits', 'currentDayKey',
+          'resetTimeZone', 'parameterVersionId', 'strategyEnabled',
+          'dailyLossHalted', 'drawdownHalted', 'killSwitchActive',
+          'stale', 'heldOutInspectionCount', 'sessionVersion',
+          'createdAtSec', 'updatedAtSec',
+          'contract', 'activeVersion', 'riskLimits', 'serverWrittenAt'
+        ])
+        && data.sessionId == sessionId
+        && data.uid == uid
+        && isShortStr(data.symbol, 40)
+        && data.resolution in ['15m', '1h']
+        && isUnitsStr(data.startingBalanceUnits)
+        && isUnitsStr(data.balanceUnits)
+        && isUnitsStr(data.equityUnits)
+        && isUnitsStr(data.realizedPnlUnits)
+        && isUnitsStr(data.unrealizedPnlUnits)
+        && isUnitsStr(data.marginUsedUnits)
+        && isUnitsStr(data.peakEquityUnits)
+        && isUnitsStr(data.dailyStartEquityUnits)
+        && isShortStr(data.resetTimeZone, 64)
+        && isValidId(data.parameterVersionId)
+        && data.strategyEnabled is bool
+        && data.dailyLossHalted is bool
+        && data.drawdownHalted is bool
+        && data.killSwitchActive is bool
+        && data.stale is bool
+        && isNum(data.heldOutInspectionCount)
+        && isNum(data.sessionVersion) && data.sessionVersion >= 1
+        && isNum(data.createdAtSec)
+        && isNum(data.updatedAtSec)
+        && data.contract is map
+        && data.activeVersion is map
+        && data.riskLimits is map
+        && data.serverWrittenAt == request.time;
+    }
+
+    function isValidPaperOrderDoc(data, clientOrderId) {
+      return data.keys().hasAll([
+          'clientOrderId', 'sessionId', 'symbol', 'side', 'type',
+          'contracts', 'reduceOnly', 'status', 'sourceKind',
+          'parameterVersionId', 'createdAtSec', 'updatedAtSec', 'serverWrittenAt'
+        ])
+        && data.clientOrderId == clientOrderId
+        && isValidId(data.sessionId)
+        && isShortStr(data.symbol, 40)
+        && data.side in ['BUY', 'SELL']
+        && data.type in ['MARKET', 'LIMIT']
+        && isNum(data.contracts) && data.contracts >= 1
+        && data.reduceOnly is bool
+        && data.status in ['OPEN', 'FILLED', 'CANCELLED', 'REJECTED']
+        && isValidId(data.parameterVersionId)
+        && isNum(data.createdAtSec)
+        && isNum(data.updatedAtSec)
+        && data.serverWrittenAt == request.time;
+    }
+
+    function isValidPaperFillDoc(data, fillId) {
+      return data.keys().hasAll([
+          'fillId', 'clientOrderId', 'sessionId', 'symbol', 'side',
+          'contracts', 'priceTicks', 'markPriceTicks', 'slippageTicks',
+          'liquidityRole', 'feeUnits', 'replayed', 'executedAtSec', 'serverWrittenAt'
+        ])
+        && data.keys().hasOnly([
+          'fillId', 'clientOrderId', 'sessionId', 'symbol', 'side',
+          'contracts', 'priceTicks', 'markPriceTicks', 'slippageTicks',
+          'liquidityRole', 'feeUnits', 'replayed', 'executedAtSec', 'serverWrittenAt'
+        ])
+        && data.fillId == fillId
+        && isValidId(data.clientOrderId)
+        && isValidId(data.sessionId)
+        && isShortStr(data.symbol, 40)
+        && data.side in ['BUY', 'SELL']
+        && isNum(data.contracts) && data.contracts >= 1
+        && isNum(data.priceTicks) && data.priceTicks >= 1
+        && isNum(data.markPriceTicks) && data.markPriceTicks >= 1
+        && isNum(data.slippageTicks) && data.slippageTicks >= 0
+        && data.liquidityRole in ['maker', 'taker']
+        && isUnitsStr(data.feeUnits)
+        && data.replayed is bool
+        && isNum(data.executedAtSec)
+        && data.serverWrittenAt == request.time;
+    }
+
+    function isValidPaperPositionDoc(data, posId) {
+      return data.keys().hasAll([
+          'positionId', 'sessionId', 'symbol', 'side', 'contracts',
+          'entryPriceTicks', 'markPriceTicks', 'liquidationPriceTicks',
+          'allocatedMarginUnits', 'maintenanceMarginUnits', 'unrealizedPnlUnits',
+          'accruedFundingUnits', 'entryFeesUnits', 'entrySlippageUnits',
+          'parameterVersionId', 'openedAtSec', 'updatedAtSec', 'serverWrittenAt'
+        ])
+        && data.positionId == posId
+        && isValidId(data.sessionId)
+        && isShortStr(data.symbol, 40)
+        && data.side in ['LONG', 'SHORT']
+        && isNum(data.contracts) && data.contracts >= 1
+        && isNum(data.entryPriceTicks) && data.entryPriceTicks >= 1
+        && isNum(data.markPriceTicks) && data.markPriceTicks >= 1
+        && isNum(data.liquidationPriceTicks) && data.liquidationPriceTicks >= 1
+        && isUnitsStr(data.allocatedMarginUnits)
+        && isUnitsStr(data.maintenanceMarginUnits)
+        && isUnitsStr(data.unrealizedPnlUnits)
+        && isUnitsStr(data.accruedFundingUnits)
+        && isUnitsStr(data.entryFeesUnits)
+        && isUnitsStr(data.entrySlippageUnits)
+        && isValidId(data.parameterVersionId)
+        && isNum(data.openedAtSec)
+        && isNum(data.updatedAtSec)
+        && data.serverWrittenAt == request.time;
+    }
+
+    function isValidPaperTradeDoc(data, tradeId) {
+      return data.keys().hasAll([
+          'tradeId', 'sessionId', 'symbol', 'side', 'contracts',
+          'entryPriceTicks', 'exitPriceTicks', 'grossPnlUnits',
+          'totalFeesUnits', 'totalSlippageUnits', 'fundingPnlUnits',
+          'liquidationPenaltyUnits', 'netPnlUnits', 'exitReason', 'replayed',
+          'parameterVersionId', 'entryGuardrail', 'exitGuardrail',
+          'openedAtSec', 'closedAtSec', 'serverWrittenAt'
+        ])
+        && data.keys().hasOnly([
+          'tradeId', 'sessionId', 'symbol', 'side', 'contracts',
+          'entryPriceTicks', 'exitPriceTicks', 'grossPnlUnits',
+          'totalFeesUnits', 'totalSlippageUnits', 'fundingPnlUnits',
+          'liquidationPenaltyUnits', 'netPnlUnits', 'exitReason', 'replayed',
+          'parameterVersionId', 'entryGuardrail', 'exitGuardrail',
+          'openedAtSec', 'closedAtSec', 'serverWrittenAt'
+        ])
+        && data.tradeId == tradeId
+        && isValidId(data.sessionId)
+        && isShortStr(data.symbol, 40)
+        && data.side in ['LONG', 'SHORT']
+        && isNum(data.contracts) && data.contracts >= 1
+        && isNum(data.entryPriceTicks) && data.entryPriceTicks >= 1
+        && isNum(data.exitPriceTicks) && data.exitPriceTicks >= 1
+        && isUnitsStr(data.grossPnlUnits)
+        && isUnitsStr(data.totalFeesUnits)
+        && isUnitsStr(data.totalSlippageUnits)
+        && isUnitsStr(data.fundingPnlUnits)
+        && isUnitsStr(data.liquidationPenaltyUnits)
+        && isUnitsStr(data.netPnlUnits)
+        && data.exitReason in ['STOP', 'TARGET', 'SIGNAL', 'MANUAL', 'LIQUIDATION', 'KILL_SWITCH']
+        && data.replayed is bool
+        && isValidId(data.parameterVersionId)
+        && data.entryGuardrail is map
+        && data.exitGuardrail is map
+        && isNum(data.openedAtSec)
+        && isNum(data.closedAtSec)
+        && data.serverWrittenAt == request.time;
+    }
+
+    function isValidPaperVersionDoc(data, versionId) {
+      return data.keys().hasAll([
+          'versionId', 'label', 'createdAtSec', 'regimeOptions',
+          'guardrailThresholds', 'strategyParams', 'baseSlippageTicks',
+          'fixedHalfSpreadTicks', 'serverWrittenAt'
+        ])
+        && data.keys().hasOnly([
+          'versionId', 'label', 'createdAtSec', 'regimeOptions',
+          'guardrailThresholds', 'strategyParams', 'baseSlippageTicks',
+          'fixedHalfSpreadTicks', 'serverWrittenAt'
+        ])
+        && data.versionId == versionId
+        && isShortStr(data.label, 80)
+        && isNum(data.createdAtSec)
+        && data.regimeOptions is map
+        && data.guardrailThresholds is map
+        && data.strategyParams is map
+        && isNum(data.baseSlippageTicks)
+        && isNum(data.fixedHalfSpreadTicks)
+        && data.serverWrittenAt == request.time;
+    }
+
+    function isValidHeldOutLogDoc(data, logId) {
+      return data.keys().hasAll([
+          'logId', 'sessionId', 'parameterVersionId', 'symbol', 'resolution',
+          'inspectionIndex', 'evaluatedAtSec', 'tradeCount', 'netReturnPct',
+          'profitFactor', 'maxDrawdownPct', 'winRate', 'warningMessage',
+          'serverWrittenAt'
+        ])
+        && data.keys().hasOnly([
+          'logId', 'sessionId', 'parameterVersionId', 'symbol', 'resolution',
+          'inspectionIndex', 'evaluatedAtSec', 'tradeCount', 'netReturnPct',
+          'profitFactor', 'maxDrawdownPct', 'winRate', 'warningMessage',
+          'serverWrittenAt'
+        ])
+        && data.logId == logId
+        && isValidId(data.sessionId)
+        && isValidId(data.parameterVersionId)
+        && isShortStr(data.symbol, 40)
+        && data.resolution in ['15m', '1h']
+        && isNum(data.inspectionIndex) && data.inspectionIndex >= 1
+        && isNum(data.evaluatedAtSec)
+        && isNum(data.tradeCount) && data.tradeCount >= 0
+        && isNum(data.netReturnPct)
+        && isNullableNum(data.profitFactor)
+        && isNum(data.maxDrawdownPct)
+        && isNullableNum(data.winRate)
+        && (data.warningMessage == null || isShortStr(data.warningMessage, 300))
+        && data.serverWrittenAt == request.time;
+    }
+
+    match /users/{uid}/decisions/{docId} {
+      allow get: if isVerifiedOwner(uid) && isValidId(docId);
+      allow list: if isVerifiedOwner(uid);
+      allow create: if isVerifiedOwner(uid) && isValidId(docId) && isValidDecisionEntry(incoming());
+      allow update: if false;
+      allow delete: if isVerifiedOwner(uid) && isValidId(docId);
+    }
+
+    match /users/{uid}/paper/ledger/accounts/{sessionId} {
+      allow get, list: if isVerifiedOwner(uid);
+      allow create, update: if isVerifiedOwner(uid) && isValidId(sessionId) && isValidPaperAccountDoc(incoming(), sessionId, uid);
+      allow delete: if isVerifiedOwner(uid) && isValidId(sessionId);
+    }
+
+    match /users/{uid}/paper/ledger/orders/{clientOrderId} {
+      allow get, list: if isVerifiedOwner(uid);
+      allow create, update: if isVerifiedOwner(uid) && isValidId(clientOrderId) && isValidPaperOrderDoc(incoming(), clientOrderId);
+      allow delete: if isVerifiedOwner(uid) && isValidId(clientOrderId);
+    }
+
+    match /users/{uid}/paper/ledger/fills/{fillId} {
+      allow get, list: if isVerifiedOwner(uid);
+      allow create: if isVerifiedOwner(uid) && isValidId(fillId) && isValidPaperFillDoc(incoming(), fillId);
+      allow update, delete: if false;
+    }
+
+    match /users/{uid}/paper/ledger/positions/{posId} {
+      allow get, list: if isVerifiedOwner(uid);
+      allow create, update: if isVerifiedOwner(uid) && isValidId(posId) && isValidPaperPositionDoc(incoming(), posId);
+      allow delete: if isVerifiedOwner(uid) && isValidId(posId);
+    }
+
+    match /users/{uid}/paper/ledger/trades/{tradeId} {
+      allow get, list: if isVerifiedOwner(uid);
+      allow create: if isVerifiedOwner(uid) && isValidId(tradeId) && isValidPaperTradeDoc(incoming(), tradeId);
+      allow update, delete: if false;
+    }
+
+    match /users/{uid}/paper/ledger/versions/{versionId} {
+      allow get, list: if isVerifiedOwner(uid);
+      allow create: if isVerifiedOwner(uid) && isValidId(versionId) && isValidPaperVersionDoc(incoming(), versionId);
+      allow update, delete: if false;
+    }
+
+    match /users/{uid}/paper/ledger/heldOutLogs/{logId} {
+      allow get, list: if isVerifiedOwner(uid);
+      allow create: if isVerifiedOwner(uid) && isValidId(logId) && isValidHeldOutLogDoc(incoming(), logId);
+      allow update, delete: if false;
+    }
+  }
+}
